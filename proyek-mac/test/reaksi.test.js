@@ -254,7 +254,7 @@ assert.ok(css.includes('.msg-quote') && css.includes('.hub-reaksi-chip') && css.
 });
 
 // Versi konsisten 1.0.30.
-assert.strictEqual(JSON.parse(fs.readFileSync(path.join(__dirname, '../package.json'), 'utf8')).version, '1.0.30', 'package.json harus versi 1.0.30');
-assert.ok(html.includes('v1.0.30'), 'footer sidebar harus v1.0.30');
+assert.strictEqual(JSON.parse(fs.readFileSync(path.join(__dirname, '../package.json'), 'utf8')).version, '1.0.34', 'package.json harus versi 1.0.34');
+assert.ok(html.includes('v1.0.34'), 'footer sidebar harus v1.0.34');
 
 console.log('SEMUA TES REAKSI LOLOS: helper murni (emoji persis; potong teks; cari pesan; strip kutipan ada/lampiran/hilang/bukan-balasan + escape; chip reaksi jumlah/class-saya/judul-nama; toggle lokal tambah-lepas-hilang + daftar baru; gabung reaksi server -> peta); pemetaan balas->bel (penulis anggota dibel tanpa @; pian/manohara/diri-sendiri/asing/id-tak-cocok tidak; union mention+balasan tanpa dobel; konfirmasi kosong senyap; regresi 3-arg/2-arg utuh; antar-bangun Pian ikut membangunkan penulis asal); kewajiban sumber (GET /reactions gabungan di sinkron, POST /reactions, reply_to + _asal di kirim, proses bel ber-asal, strip+chip+data-msgid+menu di feed, HTML/CSS menu + bar kutipan, kejujuran relay, berkas terlindung bersih, versi 1.0.30).');

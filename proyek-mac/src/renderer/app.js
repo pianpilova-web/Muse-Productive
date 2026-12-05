@@ -143,6 +143,7 @@ function renderSidebar() {
     btn.addEventListener('click', () => openGroup(g.id));
     gl.appendChild(btn);
   });
+  renderSlotKetersediaan();
 }
 
 /* ================= Render: beranda ================= */
@@ -1130,7 +1131,15 @@ function hubCariAnggota(slug, members) {
   const s = String(slug || '').toLowerCase();
   if (!s) return null;
   return (members || []).find((m) => {
-    if (!m || typeof m.name !== 'string') return false;
+    if (!m) return false;
+    // Ikatan hub eksplisit (1.0.31): akun slot menyimpan slug
+    // resmi terbitan server di m.hubSlug — identitasnya
+    // TERPAKU ke slug itu saja. Pencocokan nama dilewati
+    // untuknya: hub bisa punya anggota lain yang namanya
+    // terslug sama persis (sufiks -2/-3), dan pesan anggota
+    // lain itu tidak boleh nyangkut ke jendela akun ini.
+    if (typeof m.hubSlug === 'string' && m.hubSlug) return m.hubSlug.toLowerCase() === s;
+    if (typeof m.name !== 'string') return false;
     const depan = m.name.toLowerCase().split(/\s+/)[0];
     const penuh = m.name.toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '');
     return depan === s || penuh === s;
@@ -1201,7 +1210,11 @@ function hubPesanBel(namaPengirim, isiPesan, slugChannel) {
  * kecil, karakter di luar [a-z0-9-] dibuang ('Luna Maya' ->
  * 'luna', 'Manohara' -> 'manohara'). '' bila tak bernama. */
 function hubSlugAnggota(m) {
-  if (!m || typeof m.name !== 'string') return '';
+  if (!m) return '';
+  // Ikatan hub eksplisit (1.0.31): slug resmi terbitan server
+  // yang tersimpan di akun slot menang atas slug tebakan nama.
+  if (typeof m.hubSlug === 'string' && m.hubSlug) return m.hubSlug.toLowerCase();
+  if (typeof m.name !== 'string') return '';
   return m.name.toLowerCase().split(/\s+/)[0].replace(/[^a-z0-9-]/g, '');
 }
 
@@ -1661,6 +1674,167 @@ function hubTargetBelBalasan(msg, pesanAsal, members) {
 }
 /*mp-hub-helpers-end*/
 
+/*
+ * ================= SLOT AKUN 6–10 (1.0.31) — helper murni =================
+ * Perintah pemilik (2026-12-05 23:43): "Coba di mac tambah
+ * biar bisa 10 akun beb" — pola yang sama dengan slot 6–10
+ * Android 1.3.0, dipindah ke Mac. Lima akun lama TIDAK berubah
+ * sama sekali: partisi webview, data login, kalibrasi, relay,
+ * bel, dan titik status mereka persis seperti 1.0.30. Yang
+ * baru murni ADITIF: lima SLOT tambahan (nomor 6–10) yang
+ * diikat ke anggota hub lewat POST /members.
+ *
+ * Model ikatannya: akun slot adalah anggota biasa di
+ * state.members yang membawa dua bidang tambahan —
+ * `slot` (nomor 6–10) dan `hubSlug` (slug RESMI terbitan
+ * server; server yang membuat slug dari nama + sufiks
+ * -2/-3 bila bentrok, jadi slug tidak pernah ditebak dari
+ * nama). Ikatan slug<->slot hidup di objek anggota itu dan
+ * tersimpan lewat save() yang sama seperti data lain —
+ * store.js tidak berubah. Webview akun slot memakai partisi
+ * persist:mp-akun-<id> yang sama seperti anggota lain, jadi
+ * login/kalibrasi/bel/titik statusnya otomatis identik.
+ *
+ * Blok berpenanda ini MURNI (tanpa DOM/state/jaringan)
+ * supaya bisa diuji headless (test/slot.test.js mengekstrak
+ * blok ini persis seperti blok helper lain); mesinnya
+ * (fetch, modal, render) hidup di bagian SLOT di bawah.
+ */
+/*mp-slot-helpers-start*/
+const SLOT_TOTAL_MAKS = 10;
+const SLOT_NOMOR = [6, 7, 8, 9, 10];
+const SLOT_NAMA_MAKS = 40;
+const SLOT_PERAN_MAKS = 60;
+const SLOT_PERAN_BAWAAN = 'Anggota';
+
+/* Validasi nama buat POST /members — kontrak server persis:
+ * wajib, 1–40 karakter sesudah trim. */
+function slotValidasiNama(nama) {
+  const n = String(nama == null ? '' : nama).trim();
+  if (!n) return { ok: false, nama: '', galat: 'Nama wajib diisi (1–' + SLOT_NAMA_MAKS + ' karakter).' };
+  if (n.length > SLOT_NAMA_MAKS) return { ok: false, nama: n, galat: 'Nama kepanjangan: ' + n.length + ' karakter (maks ' + SLOT_NAMA_MAKS + ').' };
+  return { ok: true, nama: n, galat: '' };
+}
+
+/* Validasi peran — opsional; kosong = bawaan server
+ * ("Anggota"); terisi = maks 60 karakter sesudah trim. */
+function slotValidasiPeran(peran) {
+  const p = String(peran == null ? '' : peran).trim();
+  if (!p) return { ok: true, peran: '', galat: '' };
+  if (p.length > SLOT_PERAN_MAKS) return { ok: false, peran: p, galat: 'Peran kepanjangan: ' + p.length + ' karakter (maks ' + SLOT_PERAN_MAKS + ').' };
+  return { ok: true, peran: p, galat: '' };
+}
+
+/* Nomor slot (6–10) yang sudah terikat ke akun lokal. */
+function slotNomorTerpakai(members) {
+  const pakai = new Set();
+  (members || []).forEach((m) => {
+    if (m && SLOT_NOMOR.indexOf(m.slot) >= 0) pakai.add(m.slot);
+  });
+  return SLOT_NOMOR.filter((n) => pakai.has(n));
+}
+
+/* Slot kosong terkecil untuk akun berikutnya, atau null
+ * bila TIDAK bisa tambah: total akun sudah 10, atau kelima
+ * nomor slot sudah terikat. Inilah keputusan "penuh" yang
+ * dipakai alur tambah SEBELUM hub dipanggil — penuh berarti
+ * berhenti di aplikasi, tidak ada anggota yatim di server. */
+function slotKosongBerikutnya(members) {
+  const daftar = members || [];
+  if (daftar.length >= SLOT_TOTAL_MAKS) return null;
+  const pakai = new Set(slotNomorTerpakai(daftar));
+  for (const n of SLOT_NOMOR) { if (!pakai.has(n)) return n; }
+  return null;
+}
+
+function slotPenuh(members) {
+  return slotKosongBerikutnya(members) === null;
+}
+
+/* Badan POST /members: { name } selalu; { role } hanya bila
+ * pemilik mengisi peran (kosong = bawaan server berlaku). */
+function slotPayloadAnggota(nama, peran) {
+  const body = { name: String(nama == null ? '' : nama).trim() };
+  const p = String(peran == null ? '' : peran).trim();
+  if (p) body.role = p;
+  return body;
+}
+
+/* Baca respons POST /members (201): { member: {slug, name,
+ * role}, token }. Token polos hanya muncul di respons ini,
+ * sekali — helper ini mengekstraknya untuk ditampilkan
+ * sekali oleh pemanggil; token TIDAK pernah disimpan.
+ * Respons cacat (slug/token hilang) -> null. */
+function slotHasilBuat(data) {
+  if (!data || !data.member) return null;
+  const slug = typeof data.member.slug === 'string' ? data.member.slug : '';
+  const token = typeof data.token === 'string' ? data.token : '';
+  if (!slug || !token) return null;
+  return {
+    slug,
+    name: typeof data.member.name === 'string' && data.member.name ? data.member.name : slug,
+    role: typeof data.member.role === 'string' && data.member.role ? data.member.role : SLOT_PERAN_BAWAAN,
+    token
+  };
+}
+
+/* Slug lokal dari nama anggota aplikasi (aturan yang sama
+ * dengan hubCariAnggota: nama depan, atau nama lengkap
+ * terslug) — dipakai menilai apakah anggota hub sudah punya
+ * jendela lokal walau tanpa bidang hubSlug (lima akun lama). */
+function slotSlugNama(name, lengkap) {
+  if (typeof name !== 'string') return '';
+  const kecil = name.toLowerCase();
+  if (lengkap) return kecil.replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '');
+  return kecil.split(/\s+/)[0].replace(/[^a-z0-9-]/g, '');
+}
+
+/* Apakah anggota hub ini sudah terikat ke akun lokal?
+ * Terikat bila ada akun lokal yang hubSlug-nya persis slug
+ * ini, atau slug namanya (depan/lengkap) cocok — lima akun
+ * lama terikat lewat nama, akun slot lewat hubSlug. */
+function slotSudahTerikat(hubMember, members) {
+  const slug = String((hubMember && hubMember.slug) || '').toLowerCase();
+  if (!slug) return false;
+  return (members || []).some((m) => {
+    if (!m) return false;
+    // Akun ber-hubSlug identitasnya terpaku (lihat
+    // hubCariAnggota): hanya slug persisnya yang mengikat;
+    // nama tidak dipakai menilai akun ini.
+    if (typeof m.hubSlug === 'string' && m.hubSlug) return m.hubSlug.toLowerCase() === slug;
+    return slotSlugNama(m.name, false) === slug || slotSlugNama(m.name, true) === slug;
+  });
+}
+
+/* Anggota hub yang BELUM ada jendelanya di Mac ini — buat
+ * daftar jujur di UI. Pemilik sendiri ('pian') dilewati:
+ * ia bukan akun yang dibuka jendelanya. */
+function slotAnggotaTanpaJendela(hubMembers, members) {
+  return (hubMembers || []).filter((h) => {
+    if (!h || typeof h.slug !== 'string' || !h.slug) return false;
+    if (h.slug.toLowerCase() === 'pian') return false;
+    return !slotSudahTerikat(h, members);
+  }).map((h) => ({ slug: h.slug, name: h.name || h.slug, role: h.role || SLOT_PERAN_BAWAAN }));
+}
+
+/* Bentuk objek anggota lokal untuk akun slot baru. Bidang
+ * persona/foto diisi pemanggil (persona dari buatPersona
+ * aplikasi, foto mulai null) — helper ini hanya memaku
+ * bidang ikatan + tampilannya. */
+function slotBentukMemberLokal(idBaru, nomorSlot, hasil, warna) {
+  return {
+    id: idBaru,
+    name: hasil.name,
+    role: hasil.role,
+    color: warna,
+    hubSlug: hasil.slug,
+    slot: nomorSlot,
+    personaSent: false,
+    photo: null
+  };
+}
+/*mp-slot-helpers-end*/
+
 let mentionState = null; // { start, items: [member...], active: index } | null
 
 function mentionGroupMembers() {
@@ -1809,7 +1983,7 @@ async function tulisDiagPanen(m, info) {
       dibuang.forEach((d, i) => lines.push((i + 1) + '. "' + potong(d.teks) + '" — ' + (d.alasan || '')));
     };
     const lines = [];
-    lines.push('DIAGNOSTIK PANEN GAGAL — Muse Productive v1.0.30');
+    lines.push('DIAGNOSTIK PANEN GAGAL — Muse Productive v1.0.34');
     lines.push('Anggota: ' + m.name);
     lines.push('Grup: ' + (info.grup || '-'));
     lines.push('Waktu: ' + new Date().toLocaleString('id-ID'));
@@ -2660,6 +2834,10 @@ async function hubSinkronGrup(g) {
 /* Polling ±5 detik: hanya grup yang SEDANG TERBUKA yang
  * disinkronkan (grup hub lain menyusul saat dibuka). */
 async function hubPollTick() {
+  // Segarkan cache roster hub (1.0.31): hubAmbilRoster punya
+  // cache ±30 detik sendiri, jadi panggilan tiap tick ini
+  // murah; jalur sinkron grup di bawah TIDAK berubah.
+  if (state) hubAmbilRoster().catch(() => { /* roster hanya pelengkap */ });
   if (!state || currentView !== 'grup' || currentGroupId == null) return;
   const g = groupById(currentGroupId);
   if (!g || !hubModeAktif(g) || !hubSiap()) return;
@@ -3301,26 +3479,173 @@ function fieldValue(id) {
   return el ? el.value.trim() : '';
 }
 
+/*
+ * ================= SLOT AKUN 6–10 — mesin (1.0.31) =================
+ * Alur Tambah Akun yang baru (menggantikan tambah lokal
+ * murni versi lama — perubahan cara pakai ini dilaporkan
+ * terbuka di catatan build 1.0.31):
+ * 1. Token hub (Pian) belum terisi -> modal menjelaskan,
+ *    tidak ada yang dibuat. Roster aplikasi = roster hub,
+ *    jadi akun baru SELALU lahir di hub lebih dulu.
+ * 2. Formulir nama (1–40) + peran (opsional, maks 60) —
+ *    divalidasi helper murni blok slot.
+ * 3. CEK SLOT DULU: slotKosongBerikutnya null (total 10 /
+ *    slot 6–10 terikat semua) -> berhenti di aplikasi;
+ *    hub TIDAK dipanggil, tidak ada anggota yatim di server.
+ * 4. POST /members dengan token Pian (hubMinta yang sama).
+ *    Gagal -> modal galat memuat pesan server APA ADANYA.
+ * 5. Sukses -> akun lokal dibuat dengan ikatan slot +
+ *    hubSlug dari respons server, masuk semua grup, save().
+ * 6. Token anggota ditampilkan SEKALI (tampilkanToken-
+ *    AkunSekali) — tidak disimpan di state/berkas/log.
+ * Handler modal aplikasi menjalankan handler Simpan lalu
+ * menutup modal tanpa syarat (perilaku lama, dikunci uji
+ * foto) — jadi galat validasi/slot membuka ulang modal
+ * lewat setTimeout 0 sesudah penutupan itu, dan hasil
+ * async (token/galat server) membuka modalnya sendiri.
+ */
+let hubRosterCache = null; // { at, members } — salinan GET /members terakhir
+let slotSedangDibuat = false;
+
+/* GET /members dengan cache ±30 detik (pola roster dinamis
+ * Android): daftar resmi anggota hub untuk roster + daftar
+ * "belum ada jendela". Best-effort — kegagalannya tidak
+ * pernah mengganggu jalur lain. */
+async function hubAmbilRoster() {
+  if (!hubSiap()) return [];
+  if (hubRosterCache && (Date.now() - hubRosterCache.at) < 30000) return hubRosterCache.members;
+  const data = await hubMinta('/members');
+  const daftar = (data && Array.isArray(data.members)) ? data.members : [];
+  hubRosterCache = { at: Date.now(), members: daftar };
+  return daftar;
+}
+
+/* Batas 10 di UI: slot penuh -> kedua tombol tambah hilang
+ * dan catatan maksimal tampil di sidebar. Dipanggil dari
+ * renderSidebar (yang sudah terpanggil tiap data berubah). */
+function renderSlotKetersediaan() {
+  if (!state || !Array.isArray(state.members)) return;
+  const penuh = slotPenuh(state.members);
+  ['btn-add-member', 'btn-home-add-member'].forEach((id) => {
+    const b = document.getElementById(id);
+    if (b) b.classList.toggle('hidden', penuh);
+  });
+  const note = document.getElementById('slot-note');
+  if (note) note.classList.toggle('hidden', !penuh);
+}
+
+/* Layar token SEKALI-TAMPIL: token anggota baru hanya hidup
+ * di closure fungsi ini selama modal tampil (kolom readonly
+ * + tombol salin). Ia TIDAK ditulis ke state, file data,
+ * atau log mana pun — modal ditutup, token hilang dari
+ * aplikasi; pemilik menyalinnya ke paket setup Claude
+ * anggota itu sebelum menutup. */
+function tampilkanTokenAkunSekali(nama, token) {
+  openModal('Token akun ' + nama + ' — tampil sekali ini saja',
+    '<p>Akun <b>' + esc(nama) + '</b> sudah dibuat di hub dan jendelanya sudah ditambahkan di aplikasi ini (masuk semua grup, tinggal login + kalibrasi relay di ruang akunnya).</p>' +
+    '<label>Token akun — salin sekarang<input id="f-token-sekali" readonly value="' + esc(token) + '"></label>' +
+    '<p><button type="button" class="btn ghost small" id="f-token-salin">Salin token</button></p>' +
+    '<p><b>Peringatan:</b> token ini <b>tidak disimpan di aplikasi</b> dan tidak bisa ditampilkan ulang. Salin dan tempel ke paket setup Muse-nya ' + esc(nama) + ' sekarang — sesudah modal ini ditutup, token ini hilang dari sini (di hub ia tersimpan sebagai hash saja).</p>',
+    'Sudah saya salin', () => {});
+  const btnSalin = document.getElementById('f-token-salin');
+  if (btnSalin) btnSalin.addEventListener('click', () => salinKeClipboard(token));
+  const inp = document.getElementById('f-token-sekali');
+  if (inp) { inp.focus(); inp.select(); }
+}
+
+function bukaModalGalatTambah(teks) {
+  openModal('Tambah akun gagal',
+    '<p>' + esc(teks) + '</p>',
+    'Tutup', () => {});
+}
+
 function promptAddMember() {
-  openModal('Tambah akun Muse', 
-    '<label>Nama tampil<input id="f-nama" placeholder="mis. Nama Teman"></label>' +
-    '<label>Peran<input id="f-peran" placeholder="mis. Riset & angka"></label>' +
-    '<p>Akun yang ditambahkan adalah akun Muse beneran milik orangnya. Setelah ditambah, buka ruang akunnya dan login dengan akun Muse pemiliknya di perangkat ini.</p>',
+  if (!hubSiap()) {
+    openModal('Tambah akun Muse',
+      '<p>Menambah akun sekarang lewat <b>hub</b>: akun dibuat dulu di server tim dengan token Pian, lalu jendelanya ditambahkan di sini — supaya akunnya langsung dikenal grup (roster hub) dan bisa dibel seperti akun lain.</p>' +
+      '<p><b>Token Pian belum terisi</b> di aplikasi ini, jadi akun belum bisa dibuat. Isi sekali di Pengaturan (kaki sidebar), lalu coba lagi.</p>',
+      'Buka Pengaturan', () => { promptSettings(); });
+    return;
+  }
+  bukaModalTambahAkun('', '', '');
+}
+
+function bukaModalTambahAkun(galat, namaIsi, peranIsi) {
+  const penuh = slotPenuh(state.members);
+  openModal('Tambah akun Muse',
+    (galat ? '<p><b>' + esc(galat) + '</b></p>' : '') +
+    '<label>Nama tampil<input id="f-nama" placeholder="mis. Nama Teman" value="' + esc(namaIsi || '') + '"></label>' +
+    '<label>Peran (opsional)<input id="f-peran" placeholder="mis. Riset & angka" value="' + esc(peranIsi || '') + '"></label>' +
+    '<p>' + (penuh
+      ? 'Semua slot terisi: <b>' + state.members.length + ' dari ' + SLOT_TOTAL_MAKS + ' akun</b> — tidak bisa tambah lagi di Mac ini.'
+      : 'Slot terpakai: <b>' + state.members.length + ' dari ' + SLOT_TOTAL_MAKS + ' akun</b> — akun baru menempati slot ' + slotKosongBerikutnya(state.members) + '.') + '</p>' +
+    '<p id="f-tanpa-jendela"></p>' +
+    '<p>Akun dibuat di hub dengan token Pian; nama + peran di atas menjadi nama resmi akun itu di hub. Sesudah dibuat, token akunnya tampil <b>sekali</b> untuk disalin ke paket setup Claude pemiliknya. Jendela akunnya lalu dibuka dari daftar akun — yang login adalah pemilik akun itu sendiri di perangkat ini.</p>',
     'Tambah', () => {
-      const nama = fieldValue('f-nama');
-      const peran = fieldValue('f-peran') || 'Anggota';
-      if (!nama) return;
-      const m = {
-        id: nextId(state.members), name: nama, role: peran,
-        color: PALETTE[state.members.length % PALETTE.length],
-        persona: 'Halo! Perkenalan dulu: di tim kami, nama kamu ' + nama + ' dan peranmu ' + peran + '. Mulai sekarang jawablah selalu sebagai ' + nama + ': santai, singkat seperti chat, Bahasa Indonesia.',
-        personaSent: false
-      };
-      state.members.push(m);
-      state.groups.forEach((g) => { if (!g.memberIds.includes(m.id)) g.memberIds.push(m.id); });
-      save();
-      renderSidebar(); renderHome();
+      const namaMentah = fieldValue('f-nama');
+      const peranMentah = fieldValue('f-peran');
+      if (slotSedangDibuat) {
+        setTimeout(() => bukaModalTambahAkun('Pembuatan akun sebelumnya masih berjalan — tunggu sebentar, jangan dobel.', namaMentah, peranMentah), 0);
+        return;
+      }
+      const vNama = slotValidasiNama(namaMentah);
+      if (!vNama.ok) {
+        setTimeout(() => bukaModalTambahAkun(vNama.galat, namaMentah, peranMentah), 0);
+        return;
+      }
+      const vPeran = slotValidasiPeran(peranMentah);
+      if (!vPeran.ok) {
+        setTimeout(() => bukaModalTambahAkun(vPeran.galat, namaMentah, peranMentah), 0);
+        return;
+      }
+      // CEK SLOT DULU — penuh berarti berhenti di sini;
+      // hub TIDAK dipanggil sama sekali.
+      if (slotKosongBerikutnya(state.members) === null) {
+        setTimeout(() => bukaModalTambahAkun('Slot penuh — maksimal ' + SLOT_TOTAL_MAKS + ' akun di Mac ini. Keluarkan akun yang tidak dipakai dulu bila mau menambah.', namaMentah, peranMentah), 0);
+        return;
+      }
+      slotSedangDibuat = true;
+      hubMinta('/members', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(slotPayloadAnggota(vNama.nama, vPeran.peran))
+      }).then((data) => {
+        slotSedangDibuat = false;
+        const hasil = slotHasilBuat(data);
+        if (!hasil) {
+          bukaModalGalatTambah('Hub membalas tidak lengkap (slug/token tidak ada) — akun tidak ditambahkan di aplikasi ini. Cek daftar anggota hub dulu sebelum mencoba lagi.');
+          return;
+        }
+        // Slot dinilai ulang saat sukses (keadaan bisa
+        // berubah selagi POST berjalan).
+        const nomor = slotKosongBerikutnya(state.members);
+        if (nomor === null) {
+          bukaModalGalatTambah('Akun "' + hasil.name + '" TERBUAT di hub, tapi slot lokal keburu penuh — tokennya tidak bisa ditampilkan di sini. Minta token diterbitkan ulang lewat jalur hub sebelum akun ini dipakai.');
+          return;
+        }
+        const m = slotBentukMemberLokal(nextId(state.members), nomor, hasil, PALETTE[state.members.length % PALETTE.length]);
+        m.persona = buatPersona(m.name, m.role);
+        state.members.push(m);
+        state.groups.forEach((g) => { if (!g.memberIds.includes(m.id)) g.memberIds.push(m.id); });
+        save();
+        hubRosterCache = null; // roster berubah: ambil ulang nanti
+        renderSidebar(); renderHome();
+        tampilkanTokenAkunSekali(m.name, hasil.token);
+      }).catch((e) => {
+        slotSedangDibuat = false;
+        bukaModalGalatTambah('Gagal membuat akun di hub: ' + e.message);
+      });
     });
+  // Daftar jujur anggota hub tanpa jendela lokal — diisi
+  // best-effort dari GET /members begitu modal terbuka.
+  hubAmbilRoster().then((daftar) => {
+    const el = document.getElementById('f-tanpa-jendela');
+    if (!el) return;
+    const yatim = slotAnggotaTanpaJendela(daftar, state.members);
+    el.innerHTML = yatim.length
+      ? 'Anggota hub yang <b>belum ada jendelanya di Mac ini</b>: ' + yatim.map((h) => esc(h.name)).join(', ') + ' — mereka belum bisa dibel/dibangunkan dari Mac ini; tambahkan lewat formulir ini (nama yang sama persis) supaya jendelanya terikat.'
+      : '';
+  }).catch(() => { /* info roster hanya pelengkap modal */ });
 }
 
 function buatPersona(nama, peran) {

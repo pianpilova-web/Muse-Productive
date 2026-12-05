@@ -1033,8 +1033,8 @@ async function main() {
   assert.ok(mainJs.includes('writeDiag'), 'main.js harus menulis diagnostik lewat Store.writeDiag');
   const cssSrc = fs.readFileSync(path.join(__dirname, '../src/renderer/styles.css'), 'utf8');
   assert.ok(cssSrc.includes('.akun-dot'), 'styles.css harus punya kelas titik status akun');
-  assert.ok(htmlSrc.includes('v1.0.30'), 'footer sidebar harus mencetak versi v1.0.24');
-  assert.strictEqual(JSON.parse(fs.readFileSync(path.join(__dirname, '../package.json'), 'utf8')).version, '1.0.30', 'package.json harus versi 1.0.30');
+  assert.ok(htmlSrc.includes('v1.0.34'), 'footer sidebar harus mencetak versi v1.0.24');
+  assert.strictEqual(JSON.parse(fs.readFileSync(path.join(__dirname, '../package.json'), 'utf8')).version, '1.0.34', 'package.json harus versi 1.0.34');
 
   // 19a. evaluateRows: multiset, pengecualian pesan terkirim,
   // aturan posisi, dan alasan penolakan untuk kamera diagnostik.
@@ -1311,7 +1311,7 @@ async function main() {
   assert.ok(appJs.includes('Berkas diagnostik gagal ditulis: '), 'catatan timeout wajib menyebut kegagalan tulis berkas diagnostik secara eksplisit (1.0.10)');
   assert.ok(appJs.includes('Watchdog jalur: '), 'berkas diagnostik wajib memuat status watchdog jalur (1.0.10)');
   assert.ok(appJs.includes('Kolektor aktif (polling terakhir): '), 'berkas diagnostik wajib memuat kolektor aktif (1.0.10)');
-  assert.ok(appJs.includes('DIAGNOSTIK PANEN GAGAL — Muse Productive v1.0.30'), 'berkas diagnostik harus berlabel v1.0.24');
+  assert.ok(appJs.includes('DIAGNOSTIK PANEN GAGAL — Muse Productive v1.0.34'), 'berkas diagnostik harus berlabel v1.0.24');
   assert.ok(appJs.includes('RANTAI YANG SAMA (1.0.10)'), 'uji diri harus terdokumentasi memakai rantai kolektor yang sama dengan ronde (1.0.10)');
 
   // 21a. WATCHDOG: loop polling mati total (guest tidak pernah
