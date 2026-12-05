@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https:; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data: https:; media-src 'self' data: https: blob:;">
+<title>Muse Productive</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="app">
+  <!-- ============ SIDEBAR ============ -->
+  <aside id="sidebar">
+    <div class="brand">
+      <div class="brand-mark">◐</div>
+      <div class="brand-name">Muse <span>Productive</span></div>
+    </div>
+
+    <nav class="side-nav">
+      <button class="nav-item active" id="nav-beranda">⌂&nbsp; Beranda</button>
+    </nav>
+
+    <div class="side-section">
+      <div class="side-section-head">
+        <span>AKUN MUSE</span>
+        <button class="mini-btn" id="btn-add-member" title="Tambah akun">+</button>
+      </div>
+      <div id="member-list"></div>
+    </div>
+
+    <div class="side-section">
+      <div class="side-section-head">
+        <span>RUANG GRUP</span>
+        <button class="mini-btn" id="btn-add-group" title="Buat grup">+</button>
+      </div>
+      <div id="group-list"></div>
+    </div>
+
+    <div class="side-foot">
+      <p>Lokal di perangkat ini</p>
+      <p class="muted">Aplikasi independen — bukan produk Meta</p>
+      <p class="muted">v1.0.30</p>
+      <button class="link-btn" id="btn-settings">Pengaturan</button>
+    </div>
+  </aside>
+
+  <!-- ============ AREA UTAMA ============ -->
+  <main id="main">
+    <!-- ===== BERANDA ===== -->
+    <section id="view-beranda" class="view">
+      <div class="home-hero">
+        <h1>Muse <span>Productive</span></h1>
+        <p>Akun punya ruang sendiri.<br>Ide bertemu di ruang bersama.</p>
+        <div class="hero-actions">
+          <button class="btn primary" id="btn-home-add-member">+ Tambah akun</button>
+          <button class="btn ghost" id="btn-home-add-group">◎ Buat grup</button>
+        </div>
+      </div>
+
+      <div class="section-label">PILIH AKUN <span class="section-count" id="member-count"></span></div>
+      <div id="member-cards" class="card-row"></div>
+
+      <div class="section-label">RUANG GRUP</div>
+      <div id="group-cards" class="card-row"></div>
+
+      <div class="info-panel">
+        <h3>Sebelum mulai</h3>
+        <p>Login langsung di situs Muse. Tiap akun adalah akun Muse beneran milik teman yang berbeda, dan yang login adalah pemilik akun itu sendiri di dalam aplikasi ini, di perangkat ini. Tiap akun memiliki sesi browser sendiri; percakapan grup dan sesi disimpan di perangkat ini.</p>
+        <p>Aplikasi ini <strong>tidak menyimpan kata sandi</strong> — yang tersimpan hanya sesi login di perangkat ini, dan sesi tetap hidup sampai pemilik akun logout atau memutusnya.</p>
+        <p>Relay browser masih eksperimental: kalibrasi elemen chat sebelum mengirim. Tidak ada pesan yang dikirim sampai Pian menekan tombol kirim di grup.</p>
+      </div>
+    </section>
+
+    <!-- ===== RUANG AKUN (webview per anggota) ===== -->
+    <section id="view-akun" class="view hidden">
+      <header class="view-head">
+        <div class="head-person">
+          <div class="avatar" id="akun-avatar">?</div>
+          <div>
+            <div class="head-name" id="akun-name">—</div>
+            <div class="head-sub" id="akun-role">—</div>
+          </div>
+          <span class="badge" id="akun-status">…</span>
+        </div>
+        <div class="head-actions">
+          <button class="btn ghost small" id="btn-akun-edit">Atur akun</button>
+          <button class="btn ghost small" id="btn-akun-reload">Muat ulang</button>
+          <button class="btn ghost small" id="btn-akun-lock" title="Tangkap sidik jari percakapan yang sedang terbuka ini (isi daftar pesannya) sebagai jangkar relay akun ini — tanpa kalibrasi ulang penuh">Kunci chat yang sedang terbuka ini</button>
+          <button class="btn primary small" id="btn-akun-calibrate">Kalibrasi relay</button>
+        </div>
+      </header>
+      <div id="cal-banner" class="cal-banner hidden"></div>
+      <div id="webview-stack"></div>
+      <p class="hint" id="akun-hint">Kalau halaman situs Muse belum login, silakan login di sini dengan akun Muse pemilik akun ini. Sesi tersimpan di perangkat ini saja.</p>
+    </section>
+
+    <!-- ===== RUANG GRUP ===== -->
+    <section id="view-grup" class="view hidden">
+      <header class="view-head">
+        <div>
+          <div class="head-name" id="grup-name">—</div>
+          <div class="head-sub" id="grup-meta">—</div>
+        </div>
+        <div class="head-actions">
+          <div class="avatar-stack" id="grup-avatars"></div>
+          <button class="btn ghost small" id="btn-owner-edit" title="Atur nama tampil, foto, dan warna avatar kamu sendiri (Bos) di feed grup">Atur profil Bos</button>
+          <button class="btn ghost small" id="btn-notif" title="Suara notifikasi saat balasan anggota masuk (grup + ruang personal)">🔔 Suara: Nyala</button>
+          <button class="btn ghost small" id="btn-router" title="Router agen-ke-agen di grup ini: balasan anggota yang men-@ anggota lain diteruskan berlabel pengirim, berantai dengan pengaman (maks 6 lompatan / 12 antar / 15 menit). Mati = perilaku relay biasa persis seperti sebelumnya.">Router: Mati</button>
+          <button class="btn ghost small" id="btn-hub" title="Mode Hub di grup ini: feed grup membaca + menulis ke hub (server tim) — pesan terkirim langsung sebagai Pian tanpa menunggu jawaban, balasan anggota muncul sendiri tiap ±5 detik. Relay TIDAK jalan di grup ini selama Mode Hub menyala. Mati = perilaku relay biasa persis seperti sebelumnya.">Hub: Mati</button>
+          <button class="btn ghost small hidden" id="btn-stop-rantai" title="Hentikan rantai router yang sedang berjalan di grup ini sekarang">⏹ Hentikan rantai</button>
+          <button class="btn ghost small" id="btn-grup-topic">Atur topik</button>
+        </div>
+      </header>
+      <div class="topic-banner" id="grup-topic"></div>
+      <div id="grup-feed"></div>
+      <button type="button" id="btn-pesan-baru" class="hidden" title="Ada pesan baru di bawah — klik untuk melompat ke pesan terbaru">Pesan baru ↓</button>
+      <div class="composer">
+        <div id="relay-status" class="relay-status"></div>
+        <div id="lampiran-chip" class="lampiran-chip hidden">
+          <span id="lampiran-nama"></span>
+          <button type="button" class="mini-btn" id="btn-lampiran-lepas" title="Lepas lampiran">✕</button>
+        </div>
+        <div id="kutipan-bar" class="lampiran-chip hidden"></div>
+        <div id="mention-popup" class="mention-popup hidden"></div>
+        <textarea id="composer-input" rows="3" placeholder="Tulis pesan... (@ untuk mention, Enter untuk kirim, Shift+Enter baris baru)"></textarea>
+        <div class="composer-row">
+          <span class="hint" id="composer-hint"></span>
+          <span class="composer-actions">
+            <button type="button" class="btn ghost" id="btn-lampirkan" title="Lampirkan file — Mode Hub: tipe apa pun, maks. 30 MB, diunggah beneran ke hub; relay: foto (PNG/JPG/WebP) atau video (MP4), maks. 15 MB">📎 Lampirkan</button>
+            <input id="f-lampiran" type="file" hidden>
+            <button class="btn primary" id="btn-kirim">Kirim →</button>
+          </span>
+        </div>
+      </div>
+    </section>
+    <!-- Pembatas geser lebar panel jendela agen (1.0.24): tampil
+         hanya saat panel terparkir di kanan (CSS saudara umum);
+         seret untuk mengatur lebar panel, tersimpan otomatis. -->
+    <div id="panel-splitter" title="Seret untuk mengatur lebar panel jendela agen"></div>
+  </main>
+</div>
+
+<!-- Menu pesan (1.0.30): klik kanan / tahan pada balon pesan —
+     reaksi emoji, Balas, Salin, Bagikan. Diisi app.js. -->
+<div id="pesan-menu" class="hidden"></div>
+
+<!-- ============ MODAL ============ -->
+<div id="modal-backdrop" class="hidden">
+  <div id="modal-box">
+    <h3 id="modal-title">—</h3>
+    <div id="modal-fields"></div>
+    <div class="modal-actions">
+      <button class="btn ghost" id="modal-cancel">Batal</button>
+      <button class="btn primary" id="modal-ok">Simpan</button>
+    </div>
+  </div>
+</div>
+
+<script src="relay.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
