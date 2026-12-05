@@ -1,1 +1,56 @@
-{"author":"Pian","build":{"appId":"id.pian.museproductive","asar":true,"directories":{"buildResources":"build","output":"dist"},"files":["src/**/*","package.json"],"mac":{"category":"public.app-category.productivity","icon":"build/icon.png","identity":null,"target":[{"arch":["x64"],"target":"zip"}]},"productName":"Muse Productive"},"description":"Muse Productive — lima akun Muse berbeda dalam satu grup chat di satu aplikasi Mac.","devDependencies":{"electron":"^35.0.0","electron-builder":"^26.0.0"},"license":"UNLICENSED","main":"src/main.js","name":"muse-productive","private":true,"scripts":{"dist:mac":"electron-builder --mac zip --x64","start":"electron .","test":"node test/store.test.js && node test/photo.test.js && node test/relay.test.js && node test/mention.test.js && node test/router.test.js && node test/panel.test.js && node test/hub.test.js && node test/bel.test.js && node test/titik.test.js && node test/lampiran.test.js && node test/reaksi.test.js"},"version":"1.0.30"}
+{
+  "author": "Pian",
+  "build": {
+    "appId": "id.pian.museproductive",
+    "asar": true,
+    "directories": {
+      "buildResources": "build",
+      "output": "dist"
+    },
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "mac": {
+      "category": "public.app-category.productivity",
+      "icon": "build/icon.png",
+      "identity": null,
+      "target": [
+        {
+          "arch": [
+            "x64"
+          ],
+          "target": "zip"
+        }
+      ]
+    },
+    "productName": "Muse Productive",
+    "win": {
+      "icon": "build/icon.png",
+      "target": [
+        {
+          "arch": [
+            "x64"
+          ],
+          "target": "zip"
+        }
+      ]
+    }
+  },
+  "description": "Muse Productive — lima akun Muse berbeda dalam satu grup chat di satu aplikasi Mac.",
+  "devDependencies": {
+    "electron": "^35.0.0",
+    "electron-builder": "^26.0.0"
+  },
+  "license": "UNLICENSED",
+  "main": "src/main.js",
+  "name": "muse-productive",
+  "private": true,
+  "scripts": {
+    "dist:mac": "electron-builder --mac zip --x64",
+    "start": "electron .",
+    "test": "node test/store.test.js && node test/photo.test.js && node test/relay.test.js && node test/mention.test.js && node test/router.test.js && node test/panel.test.js && node test/hub.test.js && node test/bel.test.js && node test/titik.test.js && node test/lampiran.test.js && node test/reaksi.test.js",
+    "dist:win": "electron-builder --win zip --x64"
+  },
+  "version": "1.0.30"
+}
